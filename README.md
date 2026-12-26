@@ -414,6 +414,10 @@ if (FTBImGuiUtils::DrawTransformGizmo(LocalPlayer, Transform, ETBImGuiGizmoMode:
 }
 ```
 
+<div align="center">
+  <img src="https://github.com/user-attachments/assets/650eec16-6347-463a-9a4b-ba274c3ef612" />
+</div>
+
 > [!NOTE]
 > Call this while drawing your ImGui content. Only perspective views are supported at the moment.
 
