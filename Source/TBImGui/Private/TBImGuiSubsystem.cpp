@@ -25,7 +25,18 @@ static FAutoConsoleCommandWithWorldAndArgs NetImGuiListenCommand(
 	TEXT("Start listening for a NetImGui connections for the local instance. Args: [Port] (Optional, default: 8889)"),
 	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([] (const TArray<FString>& InArgs, UWorld* InWorld)
 	{
-		if (UTBImGuiSubsystem* const ImGuiSubsystem = GetValid(UTBImGuiSubsystem::GetMutable()))
+		if (!IsValid(InWorld))
+		{
+			return;
+		}
+		
+		UGameInstance* const GameInstance = InWorld->GetGameInstance();
+		if (!IsValid(GameInstance))
+		{
+			return;
+		}
+		
+		if (UTBImGuiSubsystem* const ImGuiSubsystem = GetValid(GameInstance->GetSubsystem<UTBImGuiSubsystem>()))
 		{
 			int32 Port = 8889;
 			if (InArgs.IsValidIndex(0))
@@ -51,7 +62,18 @@ static FAutoConsoleCommandWithWorldAndArgs NetImGuiConnectCommand(
 	TEXT("Connect the local instance to a NetImGui server. Args: [IP] (Optional, default: localhost) [Port] (Optional, default: 8889)"),
 	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([] (const TArray<FString>& InArgs, UWorld* InWorld)
 	{
-		if (UTBImGuiSubsystem* const ImGuiSubsystem = GetValid(UTBImGuiSubsystem::GetMutable()))
+		if (!IsValid(InWorld))
+		{
+			return;
+		}
+		
+		UGameInstance* const GameInstance = InWorld->GetGameInstance();
+		if (!IsValid(GameInstance))
+		{
+			return;
+		}
+		
+		if (UTBImGuiSubsystem* const ImGuiSubsystem = GetValid(GameInstance->GetSubsystem<UTBImGuiSubsystem>()))
 		{
 			FString HostName = TEXT("LocalHost");
 			if (InArgs.IsValidIndex(0))
@@ -83,7 +105,18 @@ static FAutoConsoleCommandWithWorld NetImGuiDisconnectCommand(
 	TEXT("Disconnect any active NetImGui connection on this instance."),
 	FConsoleCommandWithWorldDelegate::CreateLambda([] (UWorld* InWorld)
 	{
-		if (UTBImGuiSubsystem* const ImGuiSubsystem = GetValid(UTBImGuiSubsystem::GetMutable()))
+		if (!IsValid(InWorld))
+		{
+			return;
+		}
+		
+		UGameInstance* const GameInstance = InWorld->GetGameInstance();
+		if (!IsValid(GameInstance))
+		{
+			return;
+		}
+		
+		if (UTBImGuiSubsystem* const ImGuiSubsystem = GetValid(GameInstance->GetSubsystem<UTBImGuiSubsystem>()))
 		{
 			ImGuiSubsystem->NetImGuiDisconnect();
 		}
@@ -202,7 +235,10 @@ void UTBImGuiSubsystem::Initialize(FSubsystemCollectionBase& InCollection)
 	ContextParams.ContextName = ContextName;
 	ContextParams.bHeadless = bIsDedicatedServer;
 	ContextParams.ViewportMode = bIsDedicatedServer ? ETBImGuiViewportMode::Single : ETBImGuiViewportMode::Multiple; // Worth a fullscreen check here?
-	ContextParams.ObjectUserDataWeak = GameInstance;
+	
+	FTBImGuiRuntimeData& RuntimeData = ContextParams.InstancedUserData.FindOrAddDataByType<FTBImGuiRuntimeData>();
+	RuntimeData.GameInstanceWeak = GameInstance;
+	
 	ImGuiContext = FTBImGuiContext::CreateContext(ContextParams);
 	check(ImGuiContext.IsValid());
 	
@@ -344,7 +380,7 @@ bool UTBImGuiSubsystem::NetImGuiListen(const int32 InPort)
 	}
 	
 	NetImgui::Startup();
-	NetImgui::ConnectFromApp(TCHAR_TO_ANSI(*HostName), InPort);
+	NetImgui::ConnectFromApp(TCHAR_TO_UTF8(*HostName), InPort);
 	UE_LOG(LogTBImGui, Log, TEXT("NetImGui host [%s] has started listening for a connection on port: %i"), *HostName, InPort);
 	return true;
 }
@@ -363,7 +399,7 @@ bool UTBImGuiSubsystem::NetImGuiConnect(const FString& InHost, const int32 InPor
 	}
 	
 	NetImgui::Startup();
-	NetImgui::ConnectToApp(TCHAR_TO_ANSI(*HostName), TCHAR_TO_ANSI(*InHost), InPort);
+	NetImgui::ConnectToApp(TCHAR_TO_UTF8(*HostName), TCHAR_TO_UTF8(*InHost), InPort);
 	UE_LOG(LogTBImGui, Log, TEXT("NetImGui host [%s] has connected to: %s:%i."), *HostName, *InHost, InPort);
 	return true;
 }
@@ -390,7 +426,7 @@ bool UTBImGuiSubsystem::IsHostActive() const
 	{
 		if (const char* ActiveClientName = NetImgui::GetActiveClientName())
 		{
-			if (FCStringAnsi::Strcmp(TCHAR_TO_ANSI(*HostName), ActiveClientName) == 0)
+			if (FCStringAnsi::Strcmp(TCHAR_TO_UTF8(*HostName), ActiveClientName) == 0)
 			{
 				return true;
 			}
@@ -406,7 +442,7 @@ bool UTBImGuiSubsystem::IsHostConnected() const
 	{
 		if (const char* ActiveClientName = NetImgui::GetActiveClientName())
 		{
-			if (FCStringAnsi::Strcmp(TCHAR_TO_ANSI(*HostName), ActiveClientName) == 0)
+			if (FCStringAnsi::Strcmp(TCHAR_TO_UTF8(*HostName), ActiveClientName) == 0)
 			{
 				return NetImgui::IsConnected();
 			}

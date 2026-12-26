@@ -82,10 +82,6 @@ public:
 	
 protected:
 	
-	/// Begin SWidget Override
-	virtual FVector2D ComputeDesiredSize(float LayoutScaleMultiplier) const override;
-	/// End SWidget Override
-	
 	/// @brief Should ImGui handle an input key event?
 	virtual bool ShouldHandleKeyEvent(const FKeyEvent& InEvent) const;
 	
@@ -107,6 +103,10 @@ protected:
 	
 private:
 
+	/// Begin SWidget Override
+	virtual FVector2D ComputeDesiredSize(float LayoutScaleMultiplier) const override;
+	/// End SWidget Override
+	
 #if IMGUI_RENDER_MODE == IMGUI_RENDER_MODE_NATIVE
 	/// Custom Slate drawing element. Used to improve drawing performance.
 	/// This is multi-buffered because it is read and written simultaneously from the render and the game threads.

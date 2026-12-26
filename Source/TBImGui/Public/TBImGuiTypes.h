@@ -4,6 +4,7 @@
 
 #include <Math/Vector2D.h>
 #include <UObject/ObjectMacros.h>
+#include <StructUtils/InstancedStruct.h>
 
 #include "TBImGuiTypes.generated.h"
 
@@ -41,6 +42,15 @@ enum class ETBImGuiViewportMode : uint8
 	PerWindow	// All windows are assigned their own viewport.
 };
 
+UENUM()
+enum class ETBImGuiGizmoMode : uint8
+{
+	None,		// No gizmo is drawn.
+	Translate,	// Drag the location.
+	Rotate,		// Drag the rotation.
+	Scale		// Drag the scale.
+};
+
 /// @brief Viewport data binding for tracking Unreal Engine windows/widgets 
 /// created for their ImGui counterpart viewports.
 struct TBIMGUI_API FTBImGuiViewportData
@@ -70,7 +80,7 @@ struct TBIMGUI_API FTBImGuiContextScope
 	/// Access to the Unreal ImGui context.
 	FTBImGuiContext* operator->() const;
 	
-	/// @brief Returns the the Unreal ImGui context.
+	/// @brief Returns the Unreal ImGui context.
 	TSharedRef<FTBImGuiContext> GetContext() const;
 
 private:
@@ -178,4 +188,196 @@ private:
 	
 	TArray<ElementType> Storage;
 	int32 WriteOffset;
+};
+
+/// @brief Container of instanced struct data.
+struct TBIMGUI_API FTBImGuiDataContainer
+{
+	/// @brief Add data to the container.
+	void AddData(const FInstancedStruct& InData);
+
+	/// @brief Remove data from the container.
+	void RemoveData(const FInstancedStruct& InData);
+
+	/// @brief Remove data from the container by struct class type.
+	void RemoveData(const UScriptStruct* InStructType);
+
+	/// @brief Remove data from the container at the given index.
+	void RemoveDataAt(const int32 InIndex);
+
+	/// @brief Returns true if the given struct class type exists within the container. False if not.
+	bool HasData(const UScriptStruct* InStructType) const;
+
+	/// @brief Get the data index within the container data array using the given struct class.
+	int32 GetDataIndex(const UScriptStruct* InStructType) const;
+
+	/// @brief Get the data from the container using the given struct class.
+	const FInstancedStruct* GetData(const UScriptStruct* InStructType) const;
+	
+	/// @brief Get the data from the container using the given struct class.
+	/// @note Use HasData to ensure the data exists first!
+	const FInstancedStruct& GetDataChecked(const UScriptStruct* InStructType) const;
+
+	/// @brief Get the data from the container at the given index.
+	const FInstancedStruct* GetData(const int32 InIndex) const;
+	
+	/// @brief Get the data from the container at the given index.
+	/// @note Use HasData to ensure the data exists first!
+	const FInstancedStruct& GetDataChecked(const int32 InIndex) const;
+	
+	/// @brief Get the mutable data from the container using the given struct class.
+	FInstancedStruct* GetMutableData(const UScriptStruct* InStructType);
+	
+	/// @brief Get the mutable data from the container using the given struct class.
+	/// @note Use HasData to ensure the data exists first!
+	FInstancedStruct& GetMutableDataChecked(const UScriptStruct* InStructType);
+
+	/// @brief Get the mutable data from the container at the given index.
+	FInstancedStruct* GetMutableData(const int32 InIndex);
+	
+	/// @brief Get the mutable data from the container at the given index.
+	/// @note Use HasData to ensure the data exists first!
+	FInstancedStruct& GetMutableDataChecked(const int32 InIndex);
+
+	/// @brief Make a copy of the data in the container of the given struct class type.
+	FInstancedStruct CopyData(const UScriptStruct* InStructType);
+
+	/// @brief Make a copy of the data in the container at the given index.
+	FInstancedStruct CopyData(const int32 InIndex);
+
+	/// @brief Find or add a struct type to the container and return its mutable data.
+	FInstancedStruct& FindOrAddData(const UScriptStruct* InStructType);
+
+	/// @brief Clear the container of all of its elements.
+	FORCEINLINE void Empty()
+	{
+		DataContainer.Empty();
+	}
+	
+	/// @brief Is the container empty?
+	FORCEINLINE bool IsEmpty() const
+	{
+		return DataContainer.Num() <= 0;
+	}
+	
+	/// @brief Return the number of elements in the container.
+	FORCEINLINE int32 Num() const
+	{
+		return DataContainer.Num();
+	}
+	
+	/// @brief Return the container data array.
+	FORCEINLINE TArray<FInstancedStruct> GetDataContainer() const
+	{
+		return DataContainer;
+	}
+	
+	/// @brief Add data to the container by type.
+	template<typename T>
+	void AddDataByType(const T& InData)
+	{
+		const int32 DataIndex = GetDataIndex(T::StaticStruct());
+		if (DataContainer.IsValidIndex(DataIndex))
+		{
+			DataContainer.RemoveAt(DataIndex);
+		}
+		
+		DataContainer.Add(FInstancedStruct::Make(InData));
+	}
+
+	/// @brief Remove data from the container by type.
+	template<typename T>
+	FORCEINLINE void RemoveDataByType()
+	{
+		RemoveData(T::StaticStruct());
+	}
+
+	/// @brief Returns true if the given type exists within the container. False if not.
+	template<typename T>
+	FORCEINLINE bool HasData() const
+	{
+		return HasData(T::StaticStruct());
+	}
+
+	/// @brief Get the data index within the container data array for the given type.
+	/// @returns INDEX_NONE if the type does not exist.
+	template<typename T>
+	FORCEINLINE int32 GetDataIndex() const
+	{
+		return GetDataIndex(T::StaticStruct());
+	}
+	
+	/// @brief Get the data type from the container.
+	template<typename T>
+	FORCEINLINE const T* GetDataByType() const
+	{
+		const FInstancedStruct* const Data = GetData(T::StaticStruct());
+		if (!Data)
+		{
+			return nullptr;
+		}
+		
+		return Data->GetPtr<T>();
+	}
+
+	/// @brief Get the data type from the container.
+	/// @note Use HasData to ensure the data exists first!
+	template<typename T>
+	FORCEINLINE const T& GetDataByTypeChecked() const
+	{
+		const FInstancedStruct& Data = GetDataChecked(T::StaticStruct());
+		return Data.Get<T>();
+	}
+
+	/// @brief Get the mutable data type from the container.
+	template<typename T>
+	FORCEINLINE T& GetMutableDataByType()
+	{
+		FInstancedStruct* const Data = GetMutableData(T::StaticStruct());
+		if (!Data)
+		{
+			return nullptr;
+		}
+		
+		return Data->GetMutablePtr<T>();
+	}
+	
+	/// @brief Get the mutable data type from the container.
+	/// @note Use HasData to ensure the data exists first!
+	template<typename T>
+	FORCEINLINE T& GetMutableDataByTypeChecked()
+	{
+		FInstancedStruct& Data = GetMutableDataChecked(T::StaticStruct());
+		return Data.GetMutable<T>();
+	}
+
+	/// @brief Make a copy of the data type in the container.
+	template<typename T>
+	FORCEINLINE T CopyDataByType()
+	{
+		FInstancedStruct Data = CopyData(T::StaticStruct());
+		return Data.Get<T>();
+	}
+
+	/// @brief Find or add a struct type to the container and return its mutable data.
+	template<typename T>
+	FORCEINLINE T& FindOrAddDataByType()
+	{
+		FInstancedStruct& Data = FindOrAddData(T::StaticStruct());
+		return Data.GetMutable<T>();
+	}
+	
+	FORCEINLINE bool operator==(const FTBImGuiDataContainer& Other) const
+	{
+		return DataContainer == Other.DataContainer;
+	}
+
+	FORCEINLINE bool operator!=(const FTBImGuiDataContainer& Other) const
+	{
+		return DataContainer != Other.DataContainer;
+	}
+
+protected:
+
+	TArray<FInstancedStruct> DataContainer;
 };

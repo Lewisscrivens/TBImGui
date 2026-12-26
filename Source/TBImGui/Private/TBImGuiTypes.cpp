@@ -110,3 +110,154 @@ TSharedRef<FTBImGuiContext> FTBImGuiContextScope::GetContext() const
 {
 	return Context.ToSharedRef();
 }
+
+void FTBImGuiDataContainer::AddData(const FInstancedStruct& InData)
+{
+	RemoveData(InData.GetScriptStruct());
+	DataContainer.Add(InData);
+}
+
+void FTBImGuiDataContainer::RemoveData(const FInstancedStruct& InData)
+{
+	if (DataContainer.Contains(InData))
+	{
+		DataContainer.Remove(InData);
+	}
+}
+
+void FTBImGuiDataContainer::RemoveData(const UScriptStruct* InStructType)
+{
+	const int32 DataIndex = GetDataIndex(InStructType);
+	if (DataContainer.IsValidIndex(DataIndex))
+	{
+		RemoveDataAt(DataIndex);
+	}
+}
+
+void FTBImGuiDataContainer::RemoveDataAt(const int32 InIndex)
+{
+	if (DataContainer.IsValidIndex(InIndex))
+	{
+		DataContainer.RemoveAt(InIndex);
+	}
+}
+
+bool FTBImGuiDataContainer::HasData(const UScriptStruct* InStructType) const
+{
+	return GetDataIndex(InStructType) >= 0;
+}
+
+int32 FTBImGuiDataContainer::GetDataIndex(const UScriptStruct* InStructType) const
+{
+	if (!IsValid(InStructType))
+	{
+		return INDEX_NONE;
+	}
+	
+	for (int32 i = 0; i < DataContainer.Num(); i++)
+	{
+		if (DataContainer[i].GetScriptStruct() == InStructType)
+		{
+			return i;
+		}
+	}
+	
+	return INDEX_NONE;
+}
+
+const FInstancedStruct* FTBImGuiDataContainer::GetData(const UScriptStruct* InStructType) const
+{
+	if (!IsValid(InStructType))
+	{
+		return nullptr;
+	}
+	
+	const int32 DataIndex = GetDataIndex(InStructType);
+	return GetData(DataIndex);
+}
+
+const FInstancedStruct& FTBImGuiDataContainer::GetDataChecked(const UScriptStruct* InStructType) const
+{
+	ensureMsgf(InStructType != nullptr, TEXT("Error: Passed in null struct type!"));
+	const int32 DataIndex = GetDataIndex(InStructType);
+	return GetDataChecked(DataIndex);
+}
+
+const FInstancedStruct* FTBImGuiDataContainer::GetData(const int32 InIndex) const
+{
+	if (!DataContainer.IsValidIndex(InIndex))
+	{
+		return nullptr;
+	}
+	
+	return &DataContainer[InIndex];
+}
+
+const FInstancedStruct& FTBImGuiDataContainer::GetDataChecked(const int32 InIndex) const
+{
+	ensureMsgf(DataContainer.IsValidIndex(InIndex), TEXT("Error: Use HasData or GetDataIndex to ensure data exists first!"));
+	return DataContainer[InIndex];
+}
+
+FInstancedStruct* FTBImGuiDataContainer::GetMutableData(const UScriptStruct* InStructType)
+{
+	if (!IsValid(InStructType))
+	{
+		return nullptr;
+	}
+	
+	const int32 DataIndex = GetDataIndex(InStructType);
+	return GetMutableData(DataIndex);
+}
+
+FInstancedStruct& FTBImGuiDataContainer::GetMutableDataChecked(const UScriptStruct* InStructType)
+{
+	ensureMsgf(InStructType != nullptr, TEXT("Error: Passed in null struct type!"));
+	const int32 DataIndex = GetDataIndex(InStructType);
+	return GetMutableDataChecked(DataIndex);
+}
+
+FInstancedStruct* FTBImGuiDataContainer::GetMutableData(const int32 InIndex)
+{
+	if (!DataContainer.IsValidIndex(InIndex))
+	{
+		return nullptr;
+	}
+	
+	return &DataContainer[InIndex];
+}
+
+FInstancedStruct& FTBImGuiDataContainer::GetMutableDataChecked(const int32 InIndex)
+{
+	ensureMsgf(DataContainer.IsValidIndex(InIndex), TEXT("Error: Use HasData or GetDataIndex to ensure data exists first!"));
+	return DataContainer[InIndex];
+}
+
+FInstancedStruct FTBImGuiDataContainer::CopyData(const UScriptStruct* InStructType)
+{
+	const int32 DataIndex = GetDataIndex(InStructType);
+	return CopyData(DataIndex);
+}
+
+FInstancedStruct FTBImGuiDataContainer::CopyData(const int32 InIndex)
+{
+	if (!DataContainer.IsValidIndex(InIndex))
+	{
+		return FInstancedStruct();
+	}
+	
+	return DataContainer[InIndex];
+}
+
+FInstancedStruct& FTBImGuiDataContainer::FindOrAddData(const UScriptStruct* InStructType)
+{
+	const int32 DataIndex = GetDataIndex(InStructType);
+	if (DataContainer.IsValidIndex(DataIndex))
+	{
+		return GetMutableDataChecked(DataIndex);
+	}
+	
+	FInstancedStruct InstancedData;
+	InstancedData.InitializeAs(InStructType, nullptr);
+	return DataContainer.Add_GetRef(InstancedData);
+}

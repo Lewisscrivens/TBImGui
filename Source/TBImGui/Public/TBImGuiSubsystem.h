@@ -10,6 +10,18 @@
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FTBImGuiInputDelegate, bool /* bInputEnabled */);
 
+class UGameInstance;
+
+/// @brief Runtime ImGui instance data accessible from the context scope during active ImGui frames.
+USTRUCT()
+struct FTBImGuiRuntimeData
+{
+	GENERATED_BODY()
+	
+	/// Active game instance at runtime.
+	TWeakObjectPtr<UGameInstance> GameInstanceWeak = nullptr;
+};
+
 /// @brief ImGui implementation for runtime contexts.
 UCLASS()
 class TBIMGUI_API UTBImGuiSubsystem : public UGameInstanceSubsystem
@@ -18,6 +30,8 @@ class TBIMGUI_API UTBImGuiSubsystem : public UGameInstanceSubsystem
 	
 public:
 	
+	/// @brief Static getters for this subsystem, used in static situations only!
+	/// @note Always prefer getting from an object world context!
 	static const UTBImGuiSubsystem* Get();
 	static UTBImGuiSubsystem* GetMutable();
 	

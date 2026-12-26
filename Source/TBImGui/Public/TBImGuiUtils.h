@@ -5,12 +5,14 @@
 #include <type_traits>
 #include <HAL/Platform.h>
 #include <Math/Color.h>
+#include <Math/MathFwd.h>
 #include <Templates/SharedPointer.h>
 
 class UWorld;
 class UTexture2D;
 class UGameInstance;
 class UStaticMesh;
+class ULocalPlayer;
 
 #if WITH_NETIMGUI
 class UTextureRenderTarget2D;
@@ -24,6 +26,8 @@ class FTBImGuiContext;
 struct ImGuiViewport;
 struct FTBImGuiContextParams;
 struct FTBImGuiViewportData;
+
+enum class ETBImGuiGizmoMode : uint8;
 
 /// @brief Collection of unreal platform utility functions for ImGui related code.
 class TBIMGUI_API FTBImGuiUtils
@@ -48,10 +52,10 @@ public:
 	/// @brief Return the version name of the TBImGui plugin.
 	static FString GetPluginVersionName();
 	
-	/// @brief Returns all the default font file paths for Unreal engine.
+	/// @brief Returns all the default font file paths for Unreal Engine.
 	static TArray<FString> GetEngineFontPaths();
 	
-	/// @brief Copies a FString to a fixed size UTF-8 buffer, ensuring null termination. 
+	/// @brief Copies an FString to a fixed size UTF-8 buffer, ensuring null termination. 
 	/// Returns true if the entire string was copied, false if it was truncated.
 	static bool CopyStringToFixedUtf8(UTF8CHAR* InDest, const int32 InDestSize, const FString& InString);
 	
@@ -87,6 +91,15 @@ public:
 	/// @brief Enables/Disables input for a given ImGui viewport.
 	static void SetViewportInputEnabled(const ImGuiViewport* InViewport, bool bEnableInput);
 	
+	/// @brief Flush all game local user input for the given game instance.
+	/// @note If game instance is null it will use the static game instance.
+	static void FlushGameInput(const UGameInstance* InGameInstance = nullptr);
+	
+	/// @brief Enables/Disables input passthrough for the game viewport.
+	/// @note This requires an active ImGui context.
+	static void EnableGameViewportInputPassthrough();
+	static void DisableGameViewportInputPassthrough();
+	
 	/// @brief Returns the slate widget created for a given ImGuiViewport.
 	template<typename T = SWidget>
 	static TSharedPtr<T> GetViewportWidget(const ImGuiViewport* InViewport)
@@ -109,6 +122,17 @@ public:
 #if WITH_IMPLOT3D
 	/// @brief Extract mesh into its vertices and indices arrays for use in ImPlot3D.
 	static bool ExtractMesh(const UStaticMesh* InMesh, TArray<FVector3f>& OutVertices, TArray<uint32>& OutIndices, const int32 LODIndex = 0);
+#endif
+	
+#if WITH_IMGUIZMO
+	/// @brief Draw a gizmo in a player's view that edits a world transform by dragging it with the mouse.
+	/// @param InLocalPlayer Player whose view the gizmo is drawn in.
+	/// @param OutTransform World transform the gizmo is drawn at and edits.
+	/// @param InMode What the gizmo edits, nothing is drawn for None.
+	/// @param bWorldSpace Are the gizmo's axes the world's? False uses the transform's own axes.
+	/// @param bReadOnly Gizmo is drawn but cannot be dragged.
+	/// @returns True if the transform has been edited, false otherwise.
+	static bool DrawTransformGizmo(const ULocalPlayer* InLocalPlayer, FTransform& OutTransform, ETBImGuiGizmoMode InMode, bool bWorldSpace = true, bool bReadOnly = false);
 #endif
 	
 #if WITH_NETIMGUI

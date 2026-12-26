@@ -24,28 +24,23 @@ public:
 	void Construct(const FArguments& InArgs);
 	
 	/// Begin SImGuiOverlay Override
+	virtual FReply OnKeyChar(const FGeometry& MyGeometry, const FCharacterEvent& Event) override;
+	virtual FReply OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& Event) override;
 	virtual FReply OnMouseWheel(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	virtual FReply OnFocusReceived(const FGeometry& MyGeometry, const FFocusEvent& InFocusEvent) override;
 	/// Begin SImGuiOverlay Override
 	
-	/// @brief Set the input passthrough state for the mouse.
-	/// @note If true, mouse input will be marked unhandled and passed through the widget to the game viewport.
-	/// @note If false, mouse input will always be caught by the viewport overlay if input is enabled.
-	void SetMouseInputPassthrough(bool bPassthrough);
+	/// @brief Set the input passthrough state for this widget.
+	/// @note If true, mouse/keyboard input will be marked unhandled and passed through the widget to the game viewport.
+	/// @note If false, mouse/keyboard input will always be caught by the viewport overlay if input is enabled.
+	void SetInputPassthrough(bool bPassthrough);
 
-	/// @brief Set the input passthrough state for the mouse.
-	/// @note If true, keyboard input will be marked unhandled and passed through the widget to the game viewport.
-	/// @note If false, keyboard input will always be caught by the viewport overlay if input is enabled.
-	void SetKeyboardInputPassthrough(bool bPassthrough);
-	
 	/// @brief Disable all input passthrough.
 	/// @note Can be useful for temporarily disabling passthrough.
 	void SetDisableInputPassthrough(bool bDisablePassthrough);
 	
-	/// @brief Is the mouse input marked to pass through this widget?
-	bool CanMousePassthrough() const;
-
-	/// @brief Is the keyboard input marked to pass through this widget?
-	bool CanKeyboardPassthrough() const;
+	/// @brief Is the input pass through this widget?
+	bool CanInputPassthrough() const;
 	
 protected:
 	
@@ -53,14 +48,16 @@ protected:
 	virtual FReply HandleKeyEvent(const FKeyEvent& InEvent, bool bKeyDown) override;
 	virtual FReply HandleMouseButtonEvent(const FPointerEvent& InEvent, const ETBMouseButtonEvent InMouseButtonEvent) override;
 	virtual bool ShouldHandleKeyEvent(const FKeyEvent& InEvent) const override;
-	virtual FVector2D ComputeDesiredSize(float LayoutScaleMultiplier) const override;
 	/// End SImGuiOverlay Override
 	
 private:
 	
+	/// Begin SImGuiOverlay Override
+	virtual FVector2D ComputeDesiredSize(float LayoutScaleMultiplier) const override;
+	/// End SImGuiOverlay Override
+	
 	TWeakObjectPtr<UGameInstance> GameInstanceWeak = nullptr;
 	
-	bool bMouseInputPassthrough = true;
-	bool bKeyboardInputPassthrough = true;
-	bool bDisableInputPassthrough = false;
+	bool bInputPassthrough = true;
+	uint16 DisableInputPassthroughCount = 0;
 };

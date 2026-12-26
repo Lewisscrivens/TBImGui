@@ -14,6 +14,7 @@ THIRD_PARTY_INCLUDES_END
 
 #include "TBImGuiUtils.h"
 #include "TBImGuiTypes.h"
+#include "TBImGuiSubsystem.h"
 #include "Fonts/IconsFontAwesome.h"
 #include "Slate/SImGuiWindow.h"
 #include "Slate/SImGuiWidget.h"
@@ -429,37 +430,53 @@ EMouseCursor::Type ImGui::ToUnrealMouseCursor(const ImGuiMouseCursor InMouseCurs
 
 #pragma region Text
 
-void ImGui::TextSelectable(const char* InText)
+void ImGui::TextSelectable(const char* InText, ...)
 {
-	PushStyleVar(ImGuiStyleVar_FramePadding, {0.0f, 0.0f});
+	char TextBuffer[1024];
+	va_list Args;
+	va_start(Args, InText);
+	ImFormatStringV(TextBuffer, IM_COUNTOF(TextBuffer), InText, Args);
+	va_end(Args);
+	
+	// Drawn level with the rest of its line, which only has an offset after AlignTextToFramePadding or a framed item.
+	ImGuiWindow* const Window = GetCurrentWindow();
+	const float OffsetY = Window->DC.CurrLineTextBaseOffset;
+	PushStyleVar(ImGuiStyleVar_FramePadding, {0.0f, OffsetY});
 	PushStyleColor(ImGuiCol_FrameBg, {0.0f, 0.0f, 0.0f, 0.0f});
 
-	PushID(InText);
+	// Its position is the ID, so text that changes every frame can still be selected.
+	PushOverrideID(Window->GetIDFromPos(Window->DC.CursorPos));
 	{
-		if (!InText)
-		{
-			InText = "";
-		}
-
-		constexpr size_t BufferSize = 1024;
-		const size_t InLength = std::strlen(InText);
+		constexpr size_t BufferSize = sizeof(TextBuffer);
+		const size_t InLength = std::strlen(TextBuffer);
 		const size_t CopyLength = InLength < BufferSize - 1 ? InLength : BufferSize - 1;
 
 		char Buffer[BufferSize] = {};
 		if (CopyLength > 0)
 		{
-			FMemory::Memcpy(Buffer, InText, CopyLength);
+			FMemory::Memcpy(Buffer, TextBuffer, CopyLength);
 		}
 		
 		Buffer[CopyLength] = '\0';
 		
+		const ImVec2 TextSize = CalcTextSize(Buffer);
 		InputTextEx("", nullptr, Buffer, IM_COUNTOF(Buffer),
-			CalcTextSize(Buffer), ImGuiInputTextFlags_ReadOnly);
+			ImVec2(ImMax(TextSize.x, 1.0f), TextSize.y + OffsetY * 2.0f), ImGuiInputTextFlags_ReadOnly);
+
+		PopStyleColor();
+		PopStyleVar();
+
+		if (BeginPopupContextItem("##TextMenu"))
+		{
+			if (Selectable("Copy"))
+			{
+				SetClipboardText(Buffer);
+			}
+
+			EndPopup();
+		}
 	}
 	PopID();
-	
-	PopStyleColor();
-	PopStyleVar();
 }
 
 void ImGui::TextCopy(const char* InText, ...)
@@ -544,6 +561,11 @@ void ImGui::CenterItem(int32 ItemWidth)
 	}
 }
 
+void ImGui::RightAlignItem(float ItemWidth)
+{
+	SetCursorPosX(GetCursorPosX() + ImMax(GetContentRegionAvail().x - ItemWidth, 0.0f));
+}
+
 void ImGui::SetNextItemSpan()
 {
 	SetNextItemWidth(GetContentRegionAvail().x);
@@ -552,7 +574,9 @@ void ImGui::SetNextItemSpan()
 void ImGui::AlignTextToTreeNode()
 {
 	DummyTreeNode();
-	SameLine();
+
+	// The gap a tree node leaves between its arrow and its text.
+	SameLine(0.0f, GetStyle().FramePadding.x * 2.0f);
 }
 
 void ImGui::DummyTreeNode()
@@ -580,6 +604,56 @@ int32 ImGui::GetIndentationCount()
 	
 	const ImGuiWindow* const Window = GetCurrentWindow();
 	return static_cast<int32>(Window->DC.Indent.x / Context.Style.IndentSpacing);
+}
+
+void ImGui::Spacing(int32 Count)
+{
+	for (int i = 0; i < Count; i++)
+	{
+		Spacing();
+	}
+}
+
+/// @brief Draw a splitter in the gap before the cursor on the given axis.
+static bool DrawSplitter(const char* InID, ImGuiAxis InAxis, float InSize, float& OutSecondRatio)
+{
+	if (InSize <= 0.0f)
+	{
+		return false;
+	}
+
+	const ImVec2 CursorPosition = ImGui::GetCursorScreenPos();
+	ImRect SplitterRect(CursorPosition, CursorPosition + ImGui::GetContentRegionAvail());
+	SplitterRect.Min[InAxis] = CursorPosition[InAxis] - ImGui::GetStyle().ItemSpacing[InAxis];
+	SplitterRect.Max[InAxis] = CursorPosition[InAxis];
+
+	float SecondSize = InSize * OutSecondRatio;
+	float FirstSize = InSize - SecondSize;
+	const float MinSize = InSize * 0.15f;
+	constexpr float HoverExtend = 4.0f;
+	if (!ImGui::SplitterBehavior(SplitterRect, ImGui::GetID(InID), InAxis, &FirstSize, &SecondSize, MinSize, MinSize, HoverExtend))
+	{
+		return false;
+	}
+
+	OutSecondRatio = SecondSize / InSize;
+	return true;
+}
+
+ImVec2 ImGui::GetFramePadding()
+{
+	ImGuiContext& g = *GImGui;
+	return g.Style.FramePadding;
+}
+
+bool ImGui::VerticalSplitter(const char* InID, float InHeight, float& OutLowerRatio)
+{
+	return DrawSplitter(InID, ImGuiAxis_Y, InHeight, OutLowerRatio);
+}
+
+bool ImGui::HorizontalSplitter(const char* InID, float InWidth, float& OutRightRatio)
+{
+	return DrawSplitter(InID, ImGuiAxis_X, InWidth, OutRightRatio);
 }
 
 #pragma endregion
@@ -780,7 +854,16 @@ void ImGui::TableSetBgColorByOffset(int32 Offset, int32 NumColors, float ColorBl
 
 void ImGui::TableSetBgColorByDepth(int32 NumColors, float ColorBlend)
 {
-	TableSetBgColorByOffset(GetTreeNodeDepth(), NumColors, ColorBlend);
+	const ImGuiTable* const CurrentTable = GetCurrentTable();
+	const float IndentSpacing = GetStyle().IndentSpacing;
+	if (!CurrentTable || IndentSpacing <= 0.0f)
+	{
+		return;
+	}
+
+	// Depth is counted from the table's own indent, so tables and tree nodes around it are left out.
+	const int32 Depth = FMath::RoundToInt(CurrentTable->RowIndentOffsetX / IndentSpacing);
+	TableSetBgColorByOffset(Depth, NumColors, ColorBlend);
 }
 
 void ImGui::TableRowHighlightOnHovered()
@@ -966,6 +1049,19 @@ void ImGui::FlushInput()
 	ImGuiIO& IO = GetIO();
 	IO.ClearInputKeys();
 	IO.ClearInputMouse();
+}
+
+void ImGui::FlushGameInput()
+{
+	FTBImGuiContextScope ContextScope;
+	if (!ContextScope.IsValid())
+	{
+		return;
+	}
+	
+	const FTBImGuiRuntimeData* const RuntimeData = ContextScope->GetContextParams().InstancedUserData.GetDataByType<FTBImGuiRuntimeData>();
+	UGameInstance* const GameInstance = RuntimeData ? RuntimeData->GameInstanceWeak.Get() : nullptr;
+	FTBImGuiUtils::FlushGameInput(GameInstance);
 }
 
 void ImGui::ForEachViewport(const TFunctionRef<bool(ImGuiViewportP&)>& InFunction)

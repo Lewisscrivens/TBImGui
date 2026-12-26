@@ -28,6 +28,9 @@ THIRD_PARTY_INCLUDES_START
 #include <implot3d_items.cpp>
 #include <implot3d_meshes.cpp>
 #endif
+#if WITH_IMGUIZMO
+#include <ImGuizmo.cpp>
+#endif
 THIRD_PARTY_INCLUDES_END
 // ReSharper restore CppUnusedIncludeDirective
 

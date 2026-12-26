@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include <Misc/ScopeExit.h>
+
 #ifndef IMGUI_USER_H_FILENAME // Fix for IDE not supporting pre-definition in ImGuiConfig.
 #include <imgui.h>
 #endif
@@ -35,17 +37,11 @@ namespace EMouseCursor
 	}
 
 #define IMGUI_DISABLE_CONDITION_SCOPE(Condition)	\
-	if (Condition)									\
-	{												\
-		ImGui::BeginDisabled(true);					\
-	}												\
+	ImGui::BeginDisabled(Condition);				\
 	ON_SCOPE_EXIT									\
 	{												\
-		if (Condition)								\
-		{											\
-			ImGui::EndDisabled();					\
-		}											\
-	}												\
+		ImGui::EndDisabled();						\
+	}
 
 #define IMGUI_INDENT_SCOPE()	\
 	ImGui::Indent();			\
@@ -111,8 +107,8 @@ namespace ImGui
 	
 #pragma region Text
 	
-	/// @brief Draws text similar to ImGui::Text that can be selected and copied.
-	TBIMGUI_API void TextSelectable(const char* InText);
+	/// @brief Draws text similar to ImGui::Text that can be selected and copied, with a right click menu to copy all of it.
+	TBIMGUI_API void TextSelectable(const char* InText, ...) IM_FMTARGS(1);
 
 	/// @brief Draws text with copy button at the end.
 	TBIMGUI_API void TextCopy(const char* InText, ...) IM_FMTARGS(1);
@@ -136,6 +132,10 @@ namespace ImGui
 	
 	/// @brief Draws a ImGui::Dummy to center the next given ItemWidth text in the region available in the x-axis.
 	TBIMGUI_API void CenterItem(int32 ItemWidth);
+
+	/// @brief Moves the next item of the given ItemWidth to the right of the region available in the x-axis.
+	/// @note Does nothing if there is no space for it. Call it after ImGui::SameLine to stay on the same line as the last item.
+	TBIMGUI_API void RightAlignItem(float ItemWidth);
 	
 	/// @brief Sets the next item width to use the content region available on the x-axis.
 	TBIMGUI_API void SetNextItemSpan();
@@ -151,6 +151,30 @@ namespace ImGui
 
 	/// @brief Returns the indentation count from the current state.
 	TBIMGUI_API int32 GetIndentationCount();
+	
+	/// @brief Returns the indentation count from the current state.
+	TBIMGUI_API void Spacing(int32 Count);
+
+	/// @brief Returns the indentation count from the current state.
+	TBIMGUI_API void GetFramePadding(int32 Count);
+	
+	/// @brief Returns the frame padding from the current state.
+	TBIMGUI_API ImVec2 GetFramePadding();
+	
+	/// @brief Draws a bar in the gap under the last item, dragged up and down to share a height with what is drawn next.
+	/// @param InID ID of the bar.
+	/// @param InHeight Height shared by the two parts.
+	/// @param OutLowerRatio Share of the height given to the lower part.
+	/// @returns True if the bar is being dragged, false otherwise.
+	TBIMGUI_API bool VerticalSplitter(const char* InID, float InHeight, float& OutLowerRatio);
+
+	/// @brief Draws a bar in the gap after the last item, dragged left and right to share a width with what is drawn next.
+	/// @note Call ImGui::SameLine before this.
+	/// @param InID ID of the bar.
+	/// @param InWidth Width shared by the two parts.
+	/// @param OutRightRatio Share of the width given to the right part.
+	/// @returns True if the bar is being dragged, false otherwise.
+	TBIMGUI_API bool HorizontalSplitter(const char* InID, float InWidth, float& OutRightRatio);
 	
 #pragma endregion
 	
@@ -196,7 +220,7 @@ namespace ImGui
 	/// @brief Set the table BG color based off a given offset and number of colors.
 	TBIMGUI_API void TableSetBgColorByOffset(int32 Offset, int32 NumColors = 6, float ColorBlend = 1.0f);
 
-	/// @brief Set the table BG color based off the current tree node depth and number of colors.
+	/// @brief Set the table BG color based off the tree node depth inside the current table and number of colors.
 	TBIMGUI_API void TableSetBgColorByDepth(int32 NumColors = 6, float ColorBlend = 1.0f);
 
 	/// @brief Set the active table rows background color if hovered by the mouse.
@@ -249,6 +273,9 @@ namespace ImGui
 	
 	/// @brief Flush any internally tracked input states for ImGui IO.
 	TBIMGUI_API void FlushInput();
+	
+	/// @brief Flush game input states using the active ImGui context.
+	TBIMGUI_API void FlushGameInput();
 	
 	/// @brief Iterates over each ImGui viewport and completes the given function.
 	TBIMGUI_API void ForEachViewport(const TFunctionRef<bool(ImGuiViewportP&)>& InFunction);

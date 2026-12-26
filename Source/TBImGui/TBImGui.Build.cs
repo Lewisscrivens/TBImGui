@@ -7,6 +7,7 @@ public class TBImGui : ModuleRules
 	protected virtual bool WithImPlot => true;
 	protected virtual bool WithImPlot3D => true;
 	protected virtual bool WithNetImGui => true;
+	protected virtual bool WithImGuizmo => true;
 	
 	public TBImGui(ReadOnlyTargetRules Target) : base(Target)
 	{
@@ -67,6 +68,16 @@ public class TBImGui : ModuleRules
 		else
 		{
 			PublicDefinitions.Add("WITH_NETIMGUI=0");
+		}
+		
+		if (WithImGuizmo)
+		{
+			PublicDependencyModuleNames.Add("ImGuizmoLibrary");
+			PublicDefinitions.Add("WITH_IMGUIZMO=1");
+		}
+		else
+		{
+			PublicDefinitions.Add("WITH_IMGUIZMO=0");
 		}
 	}
 }

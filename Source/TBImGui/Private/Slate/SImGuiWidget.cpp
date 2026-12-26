@@ -131,6 +131,7 @@ int32 SImGuiWidget::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeo
 		TArray<SlateIndex> Indices;
 		TArray<FSlateVertex> CmdVertices;
 		TArray<SlateIndex> CmdIndices;
+		TArray<int32> CmdVertexLookup;
 		
 		for (const ImDrawList* const DrawList : CachedDrawData.DrawLists)
 		{
@@ -155,14 +156,24 @@ int32 SImGuiWidget::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeo
 			
 			ImGui::CopyArray(DrawList->IdxBuffer, Indices);
 			
+			if (CmdVertexLookup.Num() < Vertices.Num())
+			{
+				CmdVertexLookup.Init(INDEX_NONE, Vertices.Num());
+			}
+			
 			for (const ImDrawCmd& DrawCmd : DrawList->CmdBuffer)
 			{
+				if (DrawCmd.UserCallback || DrawCmd.ElemCount == 0)
+				{
+					continue;
+				}
+				
 				UTexture* Texture = DrawCmd.GetTexID();
 				if (TextureBrush.GetResourceObject() != Texture)
 				{
-					if (!IsValid(Texture) && !GExitPurge)
+					if (!IsValid(Texture) || Texture->HasAnyFlags(RF_BeginDestroyed | RF_FinishDestroyed))
 					{
-						Texture = ContextScope->GetMissingTexture();
+						Texture = GExitPurge ? nullptr : ContextScope->GetMissingTexture();
 					}
 					
 					if (IsValid(Texture))
@@ -192,15 +203,32 @@ int32 SImGuiWidget::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeo
 				
 				OutDrawElements.PushClip(FSlateClippingZone(ClipRect));
 				{
-					const int32 VertexCount = Vertices.Num() - DrawCmd.VtxOffset;
-					CmdVertices.SetNumUninitialized(VertexCount);
-					FMemory::Memcpy(CmdVertices.GetData(), Vertices.GetData() + DrawCmd.VtxOffset, VertexCount * sizeof(FSlateVertex));
+					const SlateIndex* const SrcIndices = Indices.GetData() + DrawCmd.IdxOffset;
+					const FSlateVertex* const SrcVertices = Vertices.GetData() + DrawCmd.VtxOffset;
+					int32* const VertexLookup = CmdVertexLookup.GetData() + DrawCmd.VtxOffset;
+					const int32 NumIndices = static_cast<int32>(DrawCmd.ElemCount);
 					
-					CmdIndices.SetNumUninitialized(DrawCmd.ElemCount);
-					FMemory::Memcpy(CmdIndices.GetData(), Indices.GetData() + DrawCmd.IdxOffset, DrawCmd.ElemCount * sizeof(SlateIndex));
+					CmdVertices.Reset();
+					CmdIndices.SetNumUninitialized(NumIndices);
+					
+					for (int32 ElemIdx = 0; ElemIdx < NumIndices; ++ElemIdx)
+					{
+						int32& DstIndex = VertexLookup[SrcIndices[ElemIdx]];
+						if (DstIndex == INDEX_NONE)
+						{
+							DstIndex = CmdVertices.Add(SrcVertices[SrcIndices[ElemIdx]]);
+						}
+		
+						CmdIndices[ElemIdx] = static_cast<SlateIndex>(DstIndex);
+					}		
 					
 					FSlateDrawElement::MakeCustomVerts(OutDrawElements, LayerId, TextureBrush.GetRenderingResource(), 
 						CmdVertices, CmdIndices, nullptr, 0, 0);
+					
+					for (int32 ElemIdx = 0; ElemIdx < NumIndices; ++ElemIdx)
+					{
+						VertexLookup[SrcIndices[ElemIdx]] = INDEX_NONE;
+					}
 				}
 				OutDrawElements.PopClip();
 			}
@@ -466,18 +494,13 @@ FReply SImGuiWidget::HandleKeyEvent(const FKeyEvent& InEvent, bool bKeyDown)
 	IO.AddKeyEvent(ImGuiMod_Alt, InEvent.IsAltDown());
 	IO.AddKeyEvent(ImGuiMod_Super, InEvent.IsCommandDown());
 	
-	return IO.WantCaptureKeyboard ? FReply::Handled() : FReply::Unhandled();
+	return FReply::Handled();
 }
 
 FReply SImGuiWidget::HandleMouseButtonEvent(const FPointerEvent& InEvent, const ETBMouseButtonEvent InMouseButtonEvent)
 {
 	FTBImGuiContextScope ContextScope(OwningContext);
-	
 	ImGuiIO& IO = ImGui::GetIO();
-	if (!IO.WantCaptureMouse)
-	{
-		return FReply::Unhandled();
-	}
 	
 	const ImGuiMouseButton_ MouseButton = ImGui::ToImGuiMouseButton(InEvent.GetEffectingButton());
 	if (MouseButton < 3)
@@ -499,14 +522,10 @@ FReply SImGuiWidget::HandleMouseButtonEvent(const FPointerEvent& InEvent, const 
 			}
 			break;
 		}
-		case ETBMouseButtonEvent::DoubleClick:
-		{
-			return FReply::Handled();
-		}
 		default: break;
 	}
 	
-	return FReply::Unhandled();
+	return FReply::Handled();
 }
 
 void SImGuiWidget::UpdateVisibility()

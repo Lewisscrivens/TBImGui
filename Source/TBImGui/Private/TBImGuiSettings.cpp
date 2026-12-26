@@ -118,9 +118,9 @@ TArray<FString> UTBImGuiSettings::GetAdditionalFontPaths() const
 				continue;
 			}
 		}
-		else if (FPaths::IsRelative(AbsoluteDirectory))
+		else if (FPaths::IsRelative(FontDirectory.Path))
 		{
-			AbsoluteDirectory = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir(), AbsoluteDirectory);
+			AbsoluteDirectory = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir(), FontDirectory.Path);
 		}
 		else
 		{

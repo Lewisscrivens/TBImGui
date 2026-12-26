@@ -7,6 +7,7 @@
 #include <Engine/Texture2D.h>
 #include <Engine/StaticMesh.h>
 #include <Engine/GameViewportClient.h>
+#include <Engine/LocalPlayer.h>
 #include <Engine/TextureRenderTarget2D.h>
 #include <Widgets/SWidget.h>
 #include <Widgets/SWindow.h>
@@ -14,6 +15,7 @@
 #include <CanvasTypes.h>
 #include <StaticMeshResources.h>
 #include <TextureResource.h>
+#include <SceneView.h>
 #include <HAL/PlatformFileManager.h>
 #include <Interfaces/IPluginManager.h>
 
@@ -22,6 +24,9 @@ THIRD_PARTY_INCLUDES_START
 #include <imgui_internal.h>
 #if WITH_NETIMGUI
 #include <NetImgui_Api.h>
+#endif
+#if WITH_IMGUIZMO
+#include <ImGuizmo.h>
 #endif
 THIRD_PARTY_INCLUDES_END
 
@@ -57,7 +62,8 @@ FString FTBImGuiUtils::GetConfigDir()
 
 FString FTBImGuiUtils::GetImGuiConfigPath(const FString& InContextName)
 {
-	return GetConfigDir() / InContextName + TEXT(".ini");
+	// Prefixed because Unreal saves its own Game.ini in this directory.
+	return GetConfigDir() / FString::Printf(TEXT("ImGui_%s.ini"), *InContextName);
 }
 
 FString FTBImGuiUtils::GetImGuiLogPath(const FString& InContextName)
@@ -150,35 +156,54 @@ UWorld* FTBImGuiUtils::GetWorld()
 {
 	check(IsValid(GEngine));
 
-#if WITH_EDITOR	
-	if (FWorldContext* const PlayInEditorContext = GEngine->GetWorldContextFromPIEInstance(UE::GetPlayInEditorID()))
+#if WITH_EDITOR
+	const int32 PieId = UE::GetPlayInEditorID();
+	if (PieId != INDEX_NONE)
 	{
-		return PlayInEditorContext->World();
+		if (const FWorldContext* const PieContext = GEngine->GetWorldContextFromPIEInstance(PieId))
+		{
+			if (UWorld* const PieWorld = GetValid(PieContext->World()))
+			{
+				return PieWorld;
+			}
+		}
 	}
 #endif
-	
+
+	UWorld* PieFallbackWorld = nullptr;
 	for (const FWorldContext& Context : GEngine->GetWorldContexts())
 	{
-		UWorld* const World = Context.World();
-		if (!IsValid(World))
+		UWorld* const ContextWorld = GetValid(Context.World());
+		if (!ContextWorld)
 		{
 			continue;
 		}
 		
 		if (Context.WorldType == EWorldType::Game || Context.WorldType == EWorldType::GameRPC)
 		{
-			return Context.World();
+			return ContextWorld;
 		}
-	}
-	
-	if (UGameViewportClient* const Viewport = GetValid(GEngine->GameViewport))
-	{
-		if (UWorld* const ViewportWorld = Viewport->GetWorld())
+
+#if WITH_EDITOR
+		// Accept PIE contexts too. 
+		// Prefer the primary instance so multi-client PIE resolves deterministically.
+		if (Context.WorldType == EWorldType::PIE && (Context.bIsPrimaryPIEInstance || !PieFallbackWorld))
 		{
-			return ViewportWorld;
+			PieFallbackWorld = ContextWorld;
 		}
+#endif
 	}
-	
+
+	if (IsValid(PieFallbackWorld))
+	{
+		return PieFallbackWorld;
+	}
+
+	if (UGameViewportClient* const GameViewport = GetValid(GEngine->GameViewport))
+	{
+		return GameViewport->GetWorld();
+	}
+
 	return nullptr;
 }
 
@@ -330,6 +355,44 @@ void FTBImGuiUtils::SetViewportInputEnabled(const ImGuiViewport* InViewport, boo
 	}
 }
 
+void FTBImGuiUtils::FlushGameInput(const UGameInstance* InGameInstance)
+{
+	if (IsValid(InGameInstance))
+	{
+		for (ULocalPlayer* const LocalPlayer : InGameInstance->GetLocalPlayers())
+		{
+			if (!IsValid(LocalPlayer))
+			{
+				continue;
+			}
+
+			APlayerController* const PlayerController = LocalPlayer->GetPlayerController(LocalPlayer->GetWorld());
+			if (IsValid(PlayerController))
+			{
+				PlayerController->FlushPressedKeys();
+			}
+		}
+	}
+}
+
+void FTBImGuiUtils::EnableGameViewportInputPassthrough()
+{
+	TSharedPtr<SImGuiViewportWidget> ViewportWidget = GetViewportWidget<SImGuiViewportWidget>(ImGui::GetMainViewport());
+	if (ViewportWidget.IsValid())
+	{
+		ViewportWidget->SetDisableInputPassthrough(false);
+	}
+}
+
+void FTBImGuiUtils::DisableGameViewportInputPassthrough()
+{
+	TSharedPtr<SImGuiViewportWidget> ViewportWidget = GetViewportWidget<SImGuiViewportWidget>(ImGui::GetMainViewport());
+	if (ViewportWidget.IsValid())
+	{
+		ViewportWidget->SetDisableInputPassthrough(true);
+	}
+}
+
 #if WITH_IMPLOT3D
 bool FTBImGuiUtils::ExtractMesh(const UStaticMesh* InMesh, TArray<FVector3f>& OutVertices, TArray<uint32>& OutIndices, const int32 LODIndex)
 {
@@ -362,7 +425,105 @@ bool FTBImGuiUtils::ExtractMesh(const UStaticMesh* InMesh, TArray<FVector3f>& Ou
 }
 #endif
 
+#if WITH_IMGUIZMO
+bool FTBImGuiUtils::DrawTransformGizmo(const ULocalPlayer* InLocalPlayer, FTransform& OutTransform, ETBImGuiGizmoMode InMode, bool bWorldSpace, bool bReadOnly)
+{
+	if (InMode == ETBImGuiGizmoMode::None)
+	{
+		return false;
+	}
+
+	const ImGuiViewport* const Viewport = ImGui::GetMainViewport();
+	if (!IsValid(InLocalPlayer) || !IsValid(InLocalPlayer->ViewportClient) || !Viewport)
+	{
+		return false;
+	}
+
+	FSceneViewProjectionData ProjectionData;
+	if (!InLocalPlayer->GetProjectionData(InLocalPlayer->ViewportClient->Viewport, ProjectionData))
+	{
+		return false;
+	}
+
+	if (!ProjectionData.IsPerspectiveProjection())
+	{
+		return false;
+	}
+	
+	// Setup near/far plane.
+	const float NearPlane = GNearClippingPlane;
+	constexpr float FarPlane = 1000000.0f;
+	const float DepthScale = FarPlane  / (FarPlane  - NearPlane);
+	FMatrix44f Projection(ProjectionData.ProjectionMatrix);
+	Projection.M[2][2] = DepthScale;
+	Projection.M[3][2] = -NearPlane * DepthScale;
+
+	// ImGuizmo uses floats, so the transform is given relative to the camera to keep it precise.
+	const FMatrix44f View(ProjectionData.ViewRotationMatrix);
+	FTransform ViewTransform = OutTransform;
+	ViewTransform.AddToTranslation(-ProjectionData.ViewOrigin);
+	FMatrix44f Matrix(ViewTransform.ToMatrixWithScale());
+
+	// Draw gizmo behind all other ImGui windows.
+	ImGui::SetNextWindowViewport(Viewport->ID);
+	ImGuizmo::BeginFrame();
+	if (ImGuiWindow* const GizmoWindow = ImGui::FindWindowByName("gizmo"))
+	{
+		ImGui::BringWindowToDisplayBack(GizmoWindow);
+	}
+	
+	const FIntRect& ViewRect = ProjectionData.GetConstrainedViewRect();
+	const FVector2f ViewPosition(Viewport->Pos.x + ViewRect.Min.X, Viewport->Pos.y + ViewRect.Min.Y);
+	const FVector2f ViewSize(ViewRect.Size());
+	ImGuizmo::SetRect(ViewPosition.X, ViewPosition.Y, ViewSize.X, ViewSize.Y);
+	ImGuizmo::SetOrthographic(false);
+	ImGuizmo::Enable(!bReadOnly);
+	
+	ImGuizmo::OPERATION Operation = ImGuizmo::TRANSLATE;
+	if (InMode == ETBImGuiGizmoMode::Rotate)
+	{
+		Operation = ImGuizmo::ROTATE;
+	}
+	else if (InMode == ETBImGuiGizmoMode::Scale)
+	{
+		Operation = ImGuizmo::SCALE;
+	}
+	
+	// The ID keeps the gizmos of different windows apart.
+	ImGuizmo::PushID(static_cast<int32>(ImGui::GetID("##TransformGizmo")));
+	const ImGuizmo::MODE Mode = bWorldSpace ? ImGuizmo::WORLD : ImGuizmo::LOCAL;
+	const bool bModified = ImGuizmo::Manipulate(&View.M[0][0], &Projection.M[0][0], Operation, Mode, &Matrix.M[0][0]);
+	ImGuizmo::PopID();
+	
+	if (!bModified)
+	{
+		return false;
+	}
+	
+	OutTransform.SetFromMatrix(FMatrix(Matrix));
+	OutTransform.AddToTranslation(ProjectionData.ViewOrigin);
+	return true;
+}
+#endif
+
 #if WITH_NETIMGUI
+namespace TBImGuiNetImGui
+{
+	/// @brief Send BGRA FColor pixels to NetImGui, which expects RGBA byte order.
+	static void SendColors(ImTextureID InTextureID, TArray<FColor>& InOutPixels, int32 InSizeX, int32 InSizeY)
+	{
+		// FColor is stored as B, G, R, A. Swapping R and B gives R, G, B, A in memory.
+		for (FColor& Pixel : InOutPixels)
+		{
+			Swap(Pixel.R, Pixel.B);
+		}
+		
+		const uint32 ByteSize = static_cast<uint32>(InOutPixels.Num() * sizeof(FColor));
+		NetImgui::SendDataTexture(InTextureID, InOutPixels.GetData(), static_cast<uint16>(InSizeX),
+			static_cast<uint16>(InSizeY), NetImgui::eTexFormat::kTexFmtRGBA8, ByteSize);
+	}
+}
+
 bool FTBImGuiUtils::SendTextureToNetImGui(UTexture2D* InTexture)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FTBImGuiUtils_SendTextureToNetImGui);
@@ -381,18 +542,28 @@ bool FTBImGuiUtils::SendTextureToNetImGui(UTexture2D* InTexture)
 	const int32 SizeX = InTexture->GetSizeX();
 	const int32 SizeY = InTexture->GetSizeY();
 	
-	// Fast path: If CPU bulk data is still resident.
+	// Fast path: If CPU bulk data is still resident and uncompressed 8 bit per channel.
+	// Other formats (block compressed, HDR) are smaller/larger than 4 bytes per pixel and must go through the GPU path.
 	FTexturePlatformData* const PlatformData = InTexture->GetPlatformData();
-	if (PlatformData && PlatformData->Mips.Num() > 0)
+	const bool bReadableFormat = PlatformData && (PlatformData->PixelFormat == PF_B8G8R8A8 || PlatformData->PixelFormat == PF_R8G8B8A8);
+	if (bReadableFormat && PlatformData->Mips.Num() > 0)
 	{
-		if (InTexture->NeverStream && PlatformData->Mips[0].BulkData.IsBulkDataLoaded())
+		FTexture2DMipMap& Mip = PlatformData->Mips[0];
+		const int64 ExpectedByteSize = static_cast<int64>(SizeX) * SizeY * sizeof(FColor);
+		if (InTexture->NeverStream && Mip.BulkData.IsBulkDataLoaded() && Mip.BulkData.GetBulkDataSize() >= ExpectedByteSize)
 		{
-			FTexture2DMipMap& Mip = PlatformData->Mips[0];
-			if (void* const Data = Mip.BulkData.Lock(LOCK_READ_ONLY))
+			if (const void* const Data = Mip.BulkData.Lock(LOCK_READ_ONLY))
 			{
-				const uint32 ByteSize = SizeX * SizeY * sizeof(FColor);
-				NetImgui::SendDataTexture(InTexture, Data, static_cast<uint16>(SizeX),
-					static_cast<uint16>(SizeY), NetImgui::eTexFormat::kTexFmtRGBA8, ByteSize);
+				if (PlatformData->PixelFormat == PF_R8G8B8A8)
+				{
+					NetImgui::SendDataTexture(InTexture, const_cast<void*>(Data), static_cast<uint16>(SizeX),
+						static_cast<uint16>(SizeY), NetImgui::eTexFormat::kTexFmtRGBA8, static_cast<uint32>(ExpectedByteSize));
+				}
+				else
+				{
+					TArray<FColor> Pixels(static_cast<const FColor*>(Data), SizeX * SizeY);
+					TBImGuiNetImGui::SendColors(InTexture, Pixels, SizeX, SizeY);
+				}
 			
 				Mip.BulkData.Unlock();
 				return true;
@@ -454,10 +625,7 @@ bool FTBImGuiUtils::SendTextureToNetImGui(UTexture2D* InTexture)
 		return false;
 	}
 	
-	const uint32 ByteSize = static_cast<uint32>(Pixels.Num() * sizeof(FColor));
-	NetImgui::SendDataTexture(InTexture, Pixels.GetData(), static_cast<uint16>(SizeX),
-		static_cast<uint16>(SizeY), NetImgui::eTexFormat::kTexFmtRGBA8, ByteSize);
-	
+	TBImGuiNetImGui::SendColors(InTexture, Pixels, SizeX, SizeY);
 	return true;
 }
 
@@ -500,10 +668,7 @@ bool FTBImGuiUtils::SendTextureToNetImGui(UTextureRenderTarget2D* InTexture)
 		return false;
 	}
 	
-	const uint32 ByteSize = static_cast<uint32>(Pixels.Num() * sizeof(FColor));
-	NetImgui::SendDataTexture(InTexture, Pixels.GetData(), static_cast<uint16>(SizeX),
-		static_cast<uint16>(SizeY), NetImgui::eTexFormat::kTexFmtRGBA8, ByteSize);
-	
+	TBImGuiNetImGui::SendColors(InTexture, Pixels, SizeX, SizeY);
 	return true;
 }
 #endif

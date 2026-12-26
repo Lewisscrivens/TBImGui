@@ -107,6 +107,7 @@ void FTBImGuiFrameBinding_Slate::OnSlatePreTick(float InDeltaSeconds)
 FTBImGuiFrameBinding_World::FTBImGuiFrameBinding_World()
 {
 	FWorldDelegates::OnWorldPostActorTick.AddRaw(this, &FTBImGuiFrameBinding_World::WorldPostActorTick);
+	FWorldDelegates::OnWorldTickEnd.AddRaw(this, &FTBImGuiFrameBinding_World::WorldTickEnd);
 }
 
 FTBImGuiFrameBinding_World::~FTBImGuiFrameBinding_World()
@@ -114,6 +115,20 @@ FTBImGuiFrameBinding_World::~FTBImGuiFrameBinding_World()
 	if (FWorldDelegates::OnWorldPostActorTick.IsBoundToObject(this))
 	{
 		FWorldDelegates::OnWorldPostActorTick.RemoveAll(this);
+	}
+
+	if (FWorldDelegates::OnWorldTickEnd.IsBoundToObject(this))
+	{
+		FWorldDelegates::OnWorldTickEnd.RemoveAll(this);
+	}
+}
+
+void FTBImGuiFrameBinding_World::WorldTickEnd(UWorld* InWorld, ELevelTick InTickType, float InDeltaSeconds)
+{
+	// Actors do not tick in a paused world, so there is no post actor tick to run the frame from.
+	if (IsValid(InWorld) && InWorld->IsPaused())
+	{
+		WorldPostActorTick(InWorld, InTickType, InDeltaSeconds);
 	}
 }
 
@@ -129,15 +144,18 @@ void FTBImGuiFrameBinding_World::WorldPostActorTick(UWorld* InWorld, ELevelTick 
 		return;
 	}
 	
-	UGameInstance* const GameInstance = Cast<UGameInstance>(OwningContext.Pin()->GetContextParams().ObjectUserDataWeak.Get());
+	const FTBImGuiRuntimeData* const RuntimeData = OwningContext.Pin()->GetContextParams().InstancedUserData.GetDataByType<FTBImGuiRuntimeData>();
+	UGameInstance* const GameInstance = RuntimeData ? RuntimeData->GameInstanceWeak.Get() : nullptr;
 	if (!ensureMsgf(IsValid(GameInstance), TEXT("Cannot use world frame binding outside a runtime context! No game instance found!")))
 	{
 		return;
 	}
 		
 	// Only tick the ImGui context on the world it belongs to.
-	if (GameInstance == InWorld->GetGameInstance())
+	if (GameInstance == InWorld->GetGameInstance() && LastFrameNumber != GFrameCounter)
 	{
+		LastFrameNumber = GFrameCounter;
+
 		if (OnBeginFrameEvent.IsBound())
 		{
 			OnBeginFrameEvent.Execute();

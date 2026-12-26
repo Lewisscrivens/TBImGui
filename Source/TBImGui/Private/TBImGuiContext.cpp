@@ -519,7 +519,7 @@ void FTBImGuiContext::Initialize(const FTBImGuiContextParams& InContextParams)
 	// Set up default ImGui font.
 	ImFontConfig FontConfig;
 	FontConfig.SizePixels = 14.0f;
-	IO.Fonts->AddFontDefault(&FontConfig);
+	IO.Fonts->AddFontDefaultBitmap(&FontConfig);
 	IO.Fonts->AddFont(&AwesomeFontConfig);
 	
 	// Set up default platform fonts.
@@ -602,13 +602,13 @@ void FTBImGuiContext::DestroyContext()
 		ImGui::DestroyPlatformWindows();
 		
 #if IMGUI_RENDER_MODE == IMGUI_RENDER_MODE_NATIVE
-		// Flushing rendering commands will allow tear down of the 
+		// Flushing rendering commands will allow teardown of the 
 		// TBImGuiCustomElement instances holding on to stale draw data.
 		FlushRenderingCommands();
 #endif
 		
 		ImGui::DestroyContext(Context);
-		ImGui::SetCurrentContext(PrevContext);
+		ImGui::SetCurrentContext(PrevContext != Context ? PrevContext : nullptr);
 		Context = nullptr;
 	}
 }
@@ -626,10 +626,10 @@ void FTBImGuiContext::InitializeFrameBinding(const UScriptStruct* InFrameBinding
 		return;
 	}
 	
-	FTBImGuiFrameBinding_Base FrameBindingData(AsShared());
-	FrameBinding.InitializeAs(InFrameBindingType, reinterpret_cast<const uint8*>(&FrameBindingData));
+	FrameBinding.InitializeAs(InFrameBindingType);
 	FTBImGuiFrameBinding_Base* const FrameBindingPtr = FrameBinding.GetMutablePtr<FTBImGuiFrameBinding_Base>();
 	check(FrameBindingPtr);
+	FrameBindingPtr->SetOwningContext(AsShared());
 	
 	// Create frame bindings.
 	FrameBindingPtr->OnBeginFrame().BindSP(this, &FTBImGuiContext::BeginFrame);
@@ -898,8 +898,13 @@ void FTBImGuiContext::UnrealPlatform_UpdateTexture(ImTextureData* InTextureData)
 	checkf(IsValid(Texture), TEXT("Trying to update invalid texture! Lifetime has been mismanaged!"));
 
 	const int32 NumRegions = InTextureData->Updates.size();
-	FUpdateTextureRegion2D* const Regions = static_cast<FUpdateTextureRegion2D*>(FMemory::Malloc(sizeof(FUpdateTextureRegion2D) * NumRegions));
+	if (NumRegions <= 0)
+	{
+		InTextureData->SetStatus(ImTextureStatus_OK);
+		return;
+	}
 	
+	FUpdateTextureRegion2D* const Regions = static_cast<FUpdateTextureRegion2D*>(FMemory::Malloc(sizeof(FUpdateTextureRegion2D) * NumRegions));
 	for (int32 RegionIdx = 0; RegionIdx < NumRegions; ++RegionIdx)
 	{
 		const ImTextureRect& Rect = InTextureData->Updates[RegionIdx];
@@ -929,9 +934,7 @@ void FTBImGuiContext::UnrealPlatform_DestroyTexture(ImTextureData* InTextureData
 	UTexture2D* const Texture = Cast<UTexture2D>(InTextureData->GetTexID());
 	checkf(IsValid(Texture), TEXT("Invalid texture being destroyed! Lifetime has been mismanaged!"));
 	
-#if !NO_LOGGING
-	const FString TextureName = Texture->GetName();
-#endif
+	UE_LOG(LogTBImGui, VeryVerbose, TEXT("Destroying ImGui texture: %s"), *GetNameSafe(Texture));
 	
 	// Release the texture resource immediately but let GC clean up the object
 	Texture->ReleaseResource();
@@ -944,8 +947,6 @@ void FTBImGuiContext::UnrealPlatform_DestroyTexture(ImTextureData* InTextureData
 	
 	InTextureData->SetTexID(ImTextureID_Invalid);
 	InTextureData->SetStatus(ImTextureStatus_Destroyed);
-	
-	UE_LOG(LogTBImGui, VeryVerbose, TEXT("Destroyed ImGui texture: %s"), *TextureName);
 }
 
 void FTBImGuiContext::UpdatePlatformInputState()

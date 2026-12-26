@@ -34,6 +34,11 @@ struct TBIMGUI_API FTBImGuiFrameBinding_Base
 		return OnEndFrameEvent;
 	}
 	
+	FORCEINLINE void SetOwningContext(const TSharedPtr<FTBImGuiContext>& InOwningContext)
+	{
+		OwningContext = InOwningContext.ToWeakPtr();
+	}
+	
 protected:
 	
 	TWeakPtr<FTBImGuiContext> OwningContext;
@@ -89,7 +94,7 @@ protected:
 	void OnSlatePreTick(float InDeltaSeconds);
 };
 
-/// @brief Both ImGui BeginFrame and EndFrame are run on FWorldDelegates::OnWorldPostActorTick.
+/// @brief Both ImGui BeginFrame and EndFrame are run on FWorldDelegates::OnWorldPostActorTick, or OnWorldTickEnd while the world is paused.
 /// @note Caveat: The ImGui will not render until a valid world has ticked. (World transitions, game instance startup etc.)
 USTRUCT(meta = (DisplayName = "World Frame Binding"))
 struct TBIMGUI_API FTBImGuiFrameBinding_World :  public FTBImGuiFrameBinding_Base
@@ -102,4 +107,8 @@ struct TBIMGUI_API FTBImGuiFrameBinding_World :  public FTBImGuiFrameBinding_Bas
 protected:
 	
 	void WorldPostActorTick(UWorld* InWorld, ELevelTick InTickType, float InDeltaSeconds);
+	void WorldTickEnd(UWorld* InWorld, ELevelTick InTickType, float InDeltaSeconds);
+
+	/// Engine frame the ImGui frame was last run on, so it is run once a frame.
+	uint64 LastFrameNumber = 0;
 };

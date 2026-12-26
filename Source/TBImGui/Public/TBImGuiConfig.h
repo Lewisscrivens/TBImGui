@@ -62,7 +62,9 @@ namespace ImGui
 #define IM_COL32_A_SHIFT ImGui::ImCol32AShift
 #define IM_COL32_A_MASK ImGui::ImCol32AMask
 
-#define ImTextureID UTexture*
+/// A typedef, so a cast written as ImTextureID(0) in third-party code compiles.
+typedef UTexture* ImTextureID;
+#define ImTextureID ImTextureID
 #define ImTextureID_Invalid nullptr
 
 /// 0 = Use Slate to render ImGui content by batching custom vertices.

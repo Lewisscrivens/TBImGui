@@ -49,14 +49,14 @@ struct FTBImGuiContextParams
 	/// Is this context headless? Has no slate context?
 	bool bHeadless = false;
 	
-	/// Should external viewport windows always render on-top.
+	/// Should external viewport windows always render on-top?
 	bool bWindowsAlwaysOnTop = false;
 	
 	/// Additional raw data for this context.
 	void* RawUserData = nullptr;
 	
-	/// Additional user UObject data for this context.
-	TWeakObjectPtr<UObject> ObjectUserDataWeak = nullptr;
+	/// Additional instanced data for this context.
+	FTBImGuiDataContainer InstancedUserData;
 };
 
 /// @brief ImGui platform context for Unreal Engine bindings.

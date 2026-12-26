@@ -40,7 +40,7 @@ namespace
 				ImGui::TableNextRowFirstColumn();
 				ImGui::Text("Version");
 				ImGui::TableNextColumn();
-				ImGui::Text("%s", TCHAR_TO_ANSI(*FTBImGuiUtils::GetPluginVersionName()));
+				ImGui::Text("%s", TCHAR_TO_UTF8(*FTBImGuiUtils::GetPluginVersionName()));
 				
 #if IMGUI_RENDER_MODE == IMGUI_RENDER_MODE_SLATE
 				ImGui::TableNextRowFirstColumn();
@@ -78,12 +78,12 @@ namespace
 				ImGui::TableNextRowFirstColumn();
 				ImGui::Text("Context Name");
 				ImGui::TableNextColumn();
-				ImGui::Text("%s", TCHAR_TO_ANSI(*Params.ContextName));
+				ImGui::Text("%s", TCHAR_TO_UTF8(*Params.ContextName));
 				
 				ImGui::TableNextRowFirstColumn();
 				ImGui::Text("Viewport Mode");
 				ImGui::TableNextColumn();
-				ImGui::Text("%s", TCHAR_TO_ANSI(*UEnum::GetValueOrBitfieldAsString(Params.ViewportMode)));
+				ImGui::Text("%s", TCHAR_TO_UTF8(*UEnum::GetValueOrBitfieldAsString(Params.ViewportMode)));
 				
 				ImGui::TableNextRowFirstColumn();
 				ImGui::Text("Docking Support");
@@ -106,14 +106,52 @@ namespace
 				ImGui::Text("%p", Params.RawUserData);
 				
 				ImGui::TableNextRowFirstColumn();
-				ImGui::Text("Object User Data");
-				ImGui::TableNextColumn();
-				ImGui::Text("%s", TCHAR_TO_ANSI(*GetNameSafe(Params.ObjectUserDataWeak.Get())));
+				ImGui::Text("Instanced User Data");
+				if (Params.InstancedUserData.IsEmpty())
+				{
+					ImGui::TableNextColumn();
+					ImGui::TextUnformatted("Empty");
+				}
+				else
+				{
+					FString InstancedDataString;
+					for (const FInstancedStruct& UserData : Params.InstancedUserData.GetDataContainer())
+					{
+						if (UserData.IsValid())
+						{
+							const UScriptStruct* const ScriptStruct = UserData.GetScriptStruct();
+							
+							FString ExportedText;
+							ScriptStruct->ExportText(ExportedText, UserData.GetMemory(), nullptr, 
+								nullptr, PPF_None, nullptr);
+							
+							if (!InstancedDataString.IsEmpty())
+							{
+								InstancedDataString += TEXT("\n\n");
+							}
+							
+							InstancedDataString += FString::Printf(TEXT("%s\n%s"), *ScriptStruct->GetStructCPPName(), *ExportedText);
+						}
+					}
+					
+					ImGui::TableNextColumn();
+					ImGui::TextUnformatted(ICON_FA_MAGNIFYING_GLASS);
+					if (ImGui::IsItemHovered())
+					{
+						if (ImGui::BeginTooltipEx(ImGuiTooltipFlags_None, ImGuiWindowFlags_NoFocusOnAppearing))
+						{
+							ImGui::PushTextWrapPos(ImGui::GetFontSize() * 60.0f);
+							ImGui::TextUnformatted(TCHAR_TO_UTF8(*InstancedDataString));
+							ImGui::PopTextWrapPos();
+							ImGui::EndTooltip();
+						}
+					}
+				}
 				
 				ImGui::TableNextRowFirstColumn();
 				ImGui::Text("Input Mode");
 				ImGui::TableNextColumn();
-				ImGui::Text("%s", TCHAR_TO_ANSI(*UEnum::GetValueOrBitfieldAsString(ActiveContext->GetInputMode())));
+				ImGui::Text("%s", TCHAR_TO_UTF8(*UEnum::GetValueOrBitfieldAsString(ActiveContext->GetInputMode())));
 				
 				ImGui::EndTable();
 			}
@@ -444,6 +482,13 @@ namespace
 				ImVec2 ButtonSize = ImGui::CalcItemSize(ImVec2(), TextSize.x + Style.FramePadding.x * 2.0f, TextSize.y + Style.FramePadding.y * 2.0f);
 				ImGui::CenterItem(ButtonSize.x);
 				ImGui::Button("Centered button!");
+				
+				ImGui::TableNextRowFirstColumn();
+				ImGui::TextAligned("ImGui::RightAlignItem()");
+				ImGui::HoveredTooltip("Moves the next item of the given ItemWidth to the right of the region available in the x-axis.");
+				ImGui::TableNextColumn();
+				ImGui::RightAlignItem(ImGui::CalcTextSize("Right aligned button!").x + Style.FramePadding.x * 2.0f);
+				ImGui::Button("Right aligned button!");
 				
 				ImGui::TableNextRowFirstColumn();
 				ImGui::TextAligned("ImGui::SetNextItemSpan()");

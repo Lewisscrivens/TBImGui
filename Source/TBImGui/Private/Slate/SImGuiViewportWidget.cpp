@@ -9,6 +9,7 @@
 #include <GameFramework/PlayerController.h>
 
 #include "TBImGuiTypes.h"
+#include "TBImGuiUtils.h"
 
 void SImGuiViewportWidget::Construct(const FArguments& InArgs)
 {
@@ -18,32 +19,46 @@ void SImGuiViewportWidget::Construct(const FArguments& InArgs)
 	SImGuiWidget::FArguments ParentArgs;
 	ParentArgs._IsOwnedByApp = InArgs._IsOwnedByApp;
 	ParentArgs._Context = InArgs._Context;
+	
 	SImGuiWidget::Construct(ParentArgs);
 }
 
-void SImGuiViewportWidget::SetMouseInputPassthrough(bool bPassthrough)
+void SImGuiViewportWidget::SetInputPassthrough(bool bPassthrough)
 {
-	bMouseInputPassthrough = bPassthrough;
-}
-
-void SImGuiViewportWidget::SetKeyboardInputPassthrough(bool bPassthrough)
-{
-	bKeyboardInputPassthrough = bPassthrough;
+	bInputPassthrough = bPassthrough;
 }
 
 void SImGuiViewportWidget::SetDisableInputPassthrough(bool bDisablePassthrough)
 {
-	bDisableInputPassthrough = bDisablePassthrough;
+	if (bDisablePassthrough && DisableInputPassthroughCount >= TNumericLimits<uint16>::Max() ||
+		!bDisablePassthrough && DisableInputPassthroughCount <= 0)
+	{
+		return;
+	}
+	
+	bDisablePassthrough ? DisableInputPassthroughCount++ : DisableInputPassthroughCount--;
 }
 
-bool SImGuiViewportWidget::CanMousePassthrough() const
+bool SImGuiViewportWidget::CanInputPassthrough() const
 {
-	return !bDisableInputPassthrough && bMouseInputPassthrough;
+	return DisableInputPassthroughCount == 0 && bInputPassthrough;
 }
 
-bool SImGuiViewportWidget::CanKeyboardPassthrough() const
+FReply SImGuiViewportWidget::OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& Event)
 {
-	return !bDisableInputPassthrough && bKeyboardInputPassthrough;
+	SImGuiWidget::OnMouseMove(MyGeometry, Event);
+	
+	FTBImGuiContextScope ContextScope(OwningContext);
+	ImGuiIO& IO = ImGui::GetIO();
+	return !IO.WantCaptureMouse && CanInputPassthrough() ? FReply::Unhandled() : FReply::Handled();
+}
+
+FReply SImGuiViewportWidget::OnKeyChar(const FGeometry& MyGeometry, const FCharacterEvent& Event)
+{
+	const FReply Reply = SImGuiWidget::OnKeyChar(MyGeometry, Event);
+	
+	FTBImGuiContextScope ContextScope(OwningContext);
+	return (!CanInputPassthrough() || ImGui::GetIO().WantCaptureKeyboard) ? FReply::Handled() : Reply;
 }
 
 FReply SImGuiViewportWidget::OnMouseWheel(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
@@ -51,12 +66,19 @@ FReply SImGuiViewportWidget::OnMouseWheel(const FGeometry& MyGeometry, const FPo
 	FTBImGuiContextScope ContextScope(OwningContext);
 	
 	ImGuiIO& IO = ImGui::GetIO();
-	if (!IO.WantCaptureMouse && CanMousePassthrough())
+	if (!IO.WantCaptureMouse && CanInputPassthrough())
 	{
 		return FReply::Unhandled();
 	}
 	
 	return SImGuiWidget::OnMouseWheel(MyGeometry, MouseEvent);
+}
+
+FReply SImGuiViewportWidget::OnFocusReceived(const FGeometry& MyGeometry, const FFocusEvent& InFocusEvent)
+{
+	// Flush any pressed keys to avoid them getting stuck on in the game input state.
+	FTBImGuiUtils::FlushGameInput(GameInstanceWeak.Get());
+	return SImGuiWidget::OnFocusReceived(MyGeometry, InFocusEvent);
 }
 
 FReply SImGuiViewportWidget::HandleKeyEvent(const FKeyEvent& InEvent, bool bKeyDown)
@@ -68,7 +90,7 @@ FReply SImGuiViewportWidget::HandleKeyEvent(const FKeyEvent& InEvent, bool bKeyD
 	if (!InEvent.GetKey().IsGamepadKey())
 	{
 		ImGuiIO& IO = ImGui::GetIO();
-		if (!IO.WantCaptureKeyboard && CanKeyboardPassthrough())
+		if (!IO.WantCaptureKeyboard && CanInputPassthrough())
 		{
 			return FReply::Unhandled();
 		}
@@ -82,7 +104,7 @@ FReply SImGuiViewportWidget::HandleMouseButtonEvent(const FPointerEvent& InEvent
 	FTBImGuiContextScope ContextScope(OwningContext);
 	
 	ImGuiIO& IO = ImGui::GetIO();
-	if (!IO.WantCaptureMouse && CanMousePassthrough())
+	if (!IO.WantCaptureMouse && CanInputPassthrough())
 	{
 		return FReply::Unhandled();
 	}
@@ -142,7 +164,8 @@ bool SImGuiViewportWidget::ShouldHandleKeyEvent(const FKeyEvent& InEvent) const
 	}
 	
 	// If it's bound to any existing commands for this viewports player controller, do not handle it.
-	if (GameInstanceWeak.IsValid())
+	// Modifier keys are always handled, as the engine binds a command to both shift keys by default.
+	if (GameInstanceWeak.IsValid() && !InEvent.GetKey().IsModifierKey())
 	{
 		APlayerController* const LocalPlayerController = GameInstanceWeak->GetFirstLocalPlayerController();
 		if (IsValid(LocalPlayerController) && IsValid(LocalPlayerController->PlayerInput))
