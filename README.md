@@ -398,7 +398,7 @@ Learn more about it [here](https://github.com/brenocq/implot3d).
 
 <p>&nbsp;</p>
 
-## 🎯 ImGuizmo
+## 📐 ImGuizmo
 
 The ImGuizmo library is included and enabled by default in this plugin.
 It draws gizmos that can be dragged with the mouse to move, rotate and scale objects.
