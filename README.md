@@ -26,12 +26,14 @@ A production ready Dear ImGui integration for Unreal Engine, supporting the Edit
    - [Context Scope](#context-scope)
    - [Viewport Mode](#viewport-mode)
    - [Input Mode](#input-mode)
+   - [Input Passthrough](#input-passthrough)
    - [Frame Bindings](#frame-bindings)
    - [Textures](#textures)
    - [Fonts](#fonts)
    - [TBImGuiDemo](#tbimguidemo)
 - [ImPlot](#-implot)
 - [ImPlot3D](#-implot3d)
+- [ImGuizmo](#-imguizmo)
 - [NetImgui](#-netimgui)
    - [Dedicated Server Support](#dedicated-server-support)
 - [Commands](#-commands)
@@ -69,6 +71,7 @@ and even on **headless dedicated servers** with the use of [NetImgui](https://gi
 - **Remote Debugging** — View and control runtime contexts from a remote NetImGui server.
 - **Editor Multi PIE Support** — Each PIE instance has its own ImGui context and can be debugged separately.
 - **Gamepad Support** — ImGui use & navigation is fully functional with a gamepad.
+- **Transform Gizmos** — Move, rotate and scale world transforms from the game viewport using [ImGuizmo](https://github.com/CedricGuillemet/ImGuizmo).
 - **QOL Improvements** — Additional widgets, layout/table utilities, scope macros, and conversions under the `ImGui` namespace.
 
 <p>&nbsp;</p>
@@ -282,6 +285,34 @@ enum class ETBImGuiInputMode : uint8
 
 By default all contexts are set to `All` and this should be handled by you in your implementation.
 
+### Input Passthrough
+
+By default any mouse or keyboard input that ImGui doesn't want in the game viewport is passed through to the game.<br>
+If you want ImGui to catch all of it instead, for example while a debug menu is open, you can disable passthrough:
+
+```cpp
+void OnDebugMenuOpened()
+{
+	FTBImGuiContextScope ContextScope;
+	if (ContextScope.IsValid())
+	{
+		FTBImGuiUtils::DisableGameViewportInputPassthrough();
+	}
+}
+
+void OnDebugMenuClosed()
+{
+	FTBImGuiContextScope ContextScope;
+	if (ContextScope.IsValid())
+	{
+		FTBImGuiUtils::EnableGameViewportInputPassthrough();
+	}
+}
+```
+
+> [!IMPORTANT]
+> These calls are counted, so every disable needs a matching enable. Call them when your menu opens and closes, not every frame.
+
 ### Frame Bindings
 
 Frame bindings allow you to choose when ImGui `BeginFrame`/`EndFrame` is run, or manually drive them yourself.<br>
@@ -289,7 +320,7 @@ This is useful if you want to render ImGui content at a different point in the f
 if you want to drive the frame manually yourself by calling `FTBImGuiContext::BeginFrame` & `FTBImGuiContext::EndFrame`.
 
 - **Slate** — Both ImGui BeginFrame and EndFrame are run on FSlateApplication::OnPreTick.
-- **World** — Both ImGui BeginFrame and EndFrame are run on FWorldDelegates::OnWorldPostActorTick.
+- **World** — Both ImGui BeginFrame and EndFrame are run on FWorldDelegates::OnWorldPostActorTick, or FWorldDelegates::OnWorldTickEnd while the world is paused.
 - **Application** — ImGui BeginFrame is run on FApp::BeginFrame and ImGui EndFrame is run on FSlateApplication::OnPreTick. (*Can be useful for using ImGui code anywhere in the application scope*)
 - **Headless** — ImGui BeginFrame and EndFrame is run on FApp::EndFrame. (*Important for dedicated servers since they have no valid slate application*)
 
@@ -364,6 +395,27 @@ Learn more about it [here](https://github.com/brenocq/implot3d).
   <img src="https://github.com/user-attachments/assets/434187eb-3449-472b-b443-03140b7c9a9f" width="270"/>
   <img src="https://github.com/user-attachments/assets/94cab1c6-0980-45c5-a6a1-8781f536a2ef" width="270"/>
 </div>
+
+<p>&nbsp;</p>
+
+## 🎯 ImGuizmo
+
+The ImGuizmo library is included and enabled by default in this plugin.
+It draws gizmos that can be dragged with the mouse to move, rotate and scale objects.
+Learn more about it [here](https://github.com/CedricGuillemet/ImGuizmo).
+
+`FTBImGuiUtils::DrawTransformGizmo` handles the Unreal side for you, drawing a gizmo in a local player's view that edits a world transform:
+
+```cpp
+FTransform Transform = TargetActor->GetActorTransform();
+if (FTBImGuiUtils::DrawTransformGizmo(LocalPlayer, Transform, ETBImGuiGizmoMode::Translate))
+{
+	TargetActor->SetActorTransform(Transform);
+}
+```
+
+> [!NOTE]
+> Call this while drawing your ImGui content. Only perspective views are supported at the moment.
 
 <p>&nbsp;</p>
 
@@ -469,7 +521,23 @@ This differs from the usual method of using the ImGui mainframe as a sort of mai
 | **bHeadless**           | Is this context headless? Has no slate context?        |
 | **bWindowsAlwaysOnTop**  | Should external viewport windows always render on-top. |
 | **RawUserData**         | Additional raw data for this context.                  |
-| **ObjectUserDataWeak**  | Additional user UObject data for this context.         |
+| **InstancedUserData**   | Additional instanced struct data for this context.     |
+
+`InstancedUserData` holds one of each `USTRUCT` type you add to it, which you can then read back anywhere that context is in scope:
+
+```cpp
+// When creating the context.
+FTBImGuiContextParams ContextParams(TEXT("MyContext"));
+ContextParams.InstancedUserData.AddDataByType(FMyContextData());
+
+// When drawing to the context.
+const FMyContextData* const Data = ContextScope->GetContextParams().InstancedUserData.GetDataByType<FMyContextData>();
+```
+
+> [!NOTE]
+> This replaces `ObjectUserDataWeak`. To store a `UObject`, add a `TWeakObjectPtr` to your own struct.
+
+Each context saves its window layout to `ImGui_<ContextName>.ini` in your project's `Saved/Config/<Platform>/` folder.
 
 ### Build
 
@@ -479,6 +547,7 @@ In the `TBImGui.Build.cs` file you can set the following build settings to compi
 	protected virtual bool WithImPlot => true;
 	protected virtual bool WithImPlot3D => true;
 	protected virtual bool WithNetImGui => true;
+	protected virtual bool WithImGuizmo => true;
 ```
 
 <p>&nbsp;</p>
@@ -503,6 +572,7 @@ I also want to shoutout other developers and resources that have helped and made
 | [ocornut](https://github.com/ocornut)           | [imgui](https://github.com/ocornut/imgui)                                                                         |
 | [epezent](https://github.com/epezent)           | [implot](https://github.com/epezent/implot)                                                                       |
 | [brenocq](https://github.com/brenocq)           | [implot3d](https://github.com/brenocq/implot3d)                                                                   |
+| [CedricGuillemet](https://github.com/CedricGuillemet) | [ImGuizmo](https://github.com/CedricGuillemet/ImGuizmo)                                                           |
 | [VesCodes](https://github.com/VesCodes)         | [ImGui](https://github.com/VesCodes/ImGui)                                                                        |
 | [sammyfreg](https://github.com/sammyfreg)       | [NetImgui](https://github.com/sammyfreg/NetImgui) & [UnrealNetImgui](https://github.com/sammyfreg/UnrealNetImgui) |
 | [amuTBKT](https://github.com/amuTBKT)           | [ImGuiPlugin](https://github.com/amuTBKT/ImGuiPlugin)                                                             |
