@@ -92,7 +92,7 @@ inline void ImDrawDataSnapshot::SnapUsingSwap(ImDrawData* src, double current_ti
         if (entry->OurCopy == NULL)
         {
             entry->SrcCopy = src_list;
-            entry->OurCopy = IM_NEW(ImDrawList)(src_list->_Data);
+            entry->OurCopy = IM_NEW(ImDrawList)(NULL);
         }
         IM_ASSERT(entry->SrcCopy == src_list);
         entry->SrcCopy->CmdBuffer.swap(entry->OurCopy->CmdBuffer); // Cheap swap
