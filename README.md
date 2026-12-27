@@ -20,6 +20,7 @@ A production ready Dear ImGui integration for Unreal Engine, supporting the Edit
 - [Features](#-features)
 - [Supported Platforms](#-supported-platforms)
 - [Installation](#️-installation)
+- [DebugToolbox](#️-debugtoolbox)
 - [Example Project](#-example-project)
 - [Getting Started](#-getting-started)
 - [Core Concepts](#-core-concepts)
@@ -102,6 +103,14 @@ ImGui gamepad controls as it stands are here:
 3. Launch your project and ensure the plugin is enabled in the plugin settings.
 
 <img width="2526" height="551" alt="TBImGuiPluginsWindow" src="https://github.com/user-attachments/assets/1b3509cc-25fe-450f-bfc2-92a698fedb2a" />
+
+<p>&nbsp;</p>
+
+## 🧰 Debug Toolbox
+
+TBDebug is my engine debug toolset built off the TBImGui backend check it out [here](https://github.com/Lewisscrivens/TBDebug).
+
+<img width="3424" height="1839" alt="UnrealEditor-Win64-DebugGame_cOydLjGwa6" src="https://github.com/user-attachments/assets/7717b2f1-7037-40ff-9b61-ed3c9d4feef5" />
 
 <p>&nbsp;</p>
 
