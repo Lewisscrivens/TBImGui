@@ -20,7 +20,7 @@ A production ready Dear ImGui integration for Unreal Engine, supporting the Edit
 - [Features](#-features)
 - [Supported Platforms](#-supported-platforms)
 - [Installation](#️-installation)
-- [DebugToolbox](#️-debugtoolbox)
+- [Debug Toolbox](#-debug-toolbox)
 - [Example Project](#-example-project)
 - [Getting Started](#-getting-started)
 - [Core Concepts](#-core-concepts)
